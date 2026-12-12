@@ -1,0 +1,61 @@
+name: Verify local stack
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate isolated credentials
+        shell: pwsh
+        run: ./scripts/New-LocalEnv.ps1
+      - name: Validate local and hosted Compose
+        run: |
+          docker compose --profile observability --profile ai config --quiet
+          docker compose -p qualisync-hosted -f docker-compose.yml -f compose.hosted.yaml config --quiet
+      - name: Build and start
+        id: stack
+        run: docker compose up -d --build --wait --scale factory=0
+      - name: Backend syntax and tests
+        id: backend
+        run: |
+          docker compose exec -T api python -m compileall -q app migrations workers simulators
+          docker compose exec -T api python -m pytest -q
+      - name: Delivery and recovery smoke test
+        id: delivery
+        run: node --env-file=.env tests/e2e/recovery.mjs
+      - name: Browser workflows
+        id: browser
+        run: |
+          npm --prefix tests/e2e install
+          npm --prefix tests/e2e exec -- playwright install --with-deps chromium
+          node --env-file=.env tests/e2e/node_modules/@playwright/test/cli.js test --config tests/e2e/playwright.config.js
+      - name: Record stack validation evidence
+        if: always() && steps.stack.outcome == 'success'
+        env:
+          BACKEND_RESULT: ${{ steps.backend.outcome }}
+          DELIVERY_RESULT: ${{ steps.delivery.outcome }}
+          BROWSER_RESULT: ${{ steps.browser.outcome }}
+        run: node --env-file=.env scripts/record-ci-validation.mjs
+      - name: Scan backend image
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: qualisync/backend:local
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          vuln-type: os,library
+      - name: Scan frontend image
+        if: always() && steps.stack.outcome == 'success'
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: qualisync/frontend:local
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          vuln-type: os,library
+      - name: Stop stack
+        if: always()
+        run: docker compose down -v

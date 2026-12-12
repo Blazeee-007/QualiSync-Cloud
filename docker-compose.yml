@@ -1,0 +1,163 @@
+name: qualisync-cloud
+x-runtime: &runtime
+  DATABASE_URL: postgresql+psycopg://qualisync:${POSTGRES_PASSWORD:?Generate local .env}@postgres/qualisync
+  REDIS_URL: redis://redis:6379/0
+  BROKER_URL: amqp://qualisync:${RABBITMQ_PASSWORD:?Generate local .env}@rabbitmq:5672//
+  JWT_SECRET: ${JWT_SECRET:?Generate local .env}
+  ERP_URL: http://erp:8000
+  ERP_TOKEN: ${ERP_TOKEN:?Generate local .env}
+  FACTORY_KEY: ${FACTORY_KEY:?Generate local .env}
+  SIMULATION_ENABLED: "true"
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  image: qualisync/backend:local
+  environment: *runtime
+services:
+  postgres:
+    image: postgres:16.8-alpine
+    environment:
+      POSTGRES_USER: qualisync
+      POSTGRES_DB: qualisync
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Generate local .env}
+    volumes:
+      - pg:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U qualisync -d qualisync"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+  redis:
+    image: redis:7.4.2-alpine
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+  rabbitmq:
+    image: rabbitmq:4.0.8-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: qualisync
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Generate local .env}
+    volumes:
+      - broker:/var/lib/rabbitmq
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, ping]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+  migrate:
+    <<: *backend
+    command: [sh, -ec, "alembic upgrade head && python -m app.bootstrap"]
+    environment:
+      <<: *runtime
+      BOOTSTRAP_ANALYST_PASSWORD: ${BOOTSTRAP_ANALYST_PASSWORD:-}
+      BOOTSTRAP_MANAGER_PASSWORD: ${BOOTSTRAP_MANAGER_PASSWORD:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BOOTSTRAP_AUDITOR_PASSWORD: ${BOOTSTRAP_AUDITOR_PASSWORD:-}
+      BOOTSTRAP_INTEGRATION_PASSWORD: ${BOOTSTRAP_INTEGRATION_PASSWORD:-}
+      BOOTSTRAP_SECURITY_PASSWORD: ${BOOTSTRAP_SECURITY_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    <<: *backend
+    environment:
+      <<: *runtime
+      COPILOT_PROVIDER: ${COPILOT_PROVIDER:-}
+      COPILOT_MODEL: ${COPILOT_MODEL:-}
+      COPILOT_BASE_URL: ${COPILOT_BASE_URL:-}
+      COPILOT_API_KEY: ${COPILOT_API_KEY:-}
+      INSPECTION_WEBHOOK_SECRET: ${INSPECTION_WEBHOOK_SECRET:-}
+      AZURE_LOG_WORKSPACE_ID: ${AZURE_LOG_WORKSPACE_ID:-}
+      AZURE_TENANT_ID: ${AZURE_TENANT_ID:-}
+      AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}
+      AZURE_CLIENT_SECRET: ${AZURE_CLIENT_SECRET:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=2)"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+  erp:
+    <<: *backend
+    command: [uvicorn, simulators.erp.main:app, --host, 0.0.0.0, --port, "8000"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  worker:
+    <<: *backend
+    command: [celery, -A, workers.tasks:celery, worker, --loglevel=INFO, --concurrency=4]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      erp:
+        condition: service_started
+  relay:
+    <<: *backend
+    command: [python, -m, workers.tasks]
+    depends_on:
+      worker:
+        condition: service_started
+  factory:
+    <<: *backend
+    command: [python, -m, simulators.factory.main]
+    environment:
+      <<: *runtime
+      API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+  frontend:
+    build: ./frontend
+    image: qualisync/frontend:local
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+  prometheus:
+    image: prom/prometheus:v3.3.0
+    profiles: [observability]
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+  grafana:
+    image: grafana/grafana:11.6.0
+    profiles: [observability]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_SECURITY_ADMIN_PASSWORD: ${JWT_SECRET:?Generate local .env}
+    volumes:
+      - ./observability/grafana:/etc/grafana/provisioning:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+  jaeger:
+    image: jaegertracing/all-in-one:1.76.0
+    profiles: [observability]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:16686:16686"
+  ollama:
+    image: ollama/ollama:0.40.21
+    profiles: [ai]
+    volumes:
+      - models:/root/.ollama
+volumes:
+  pg:
+  broker:
+  models:

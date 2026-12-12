@@ -1,0 +1,17 @@
+fastapi==0.115.12
+uvicorn==0.34.2
+SQLAlchemy==2.0.40
+psycopg[binary]==3.2.9
+alembic==1.15.2
+httpx==0.28.1
+celery==5.5.2
+redis==5.2.1
+PyJWT==2.10.1
+argon2-cffi==23.1.0
+prometheus-client==0.21.1
+opentelemetry-api==1.31.0
+opentelemetry-sdk==1.31.0
+opentelemetry-exporter-otlp-proto-http==1.31.0
+defusedxml==0.7.1
+reportlab==4.4.0
+pytest==8.3.5

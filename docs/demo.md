@@ -1,0 +1,11 @@
+# Five-minute recruiter demonstration
+
+Prepare the stack and open three separate browser sessions or profiles using the analyst, manager and security credentials. Use a fresh lab to keep the demonstration scoped. All factories, records and ERP failure modes are synthetic.
+
+1. **0:00 — Generate and observe.** As `analyst`, open Simulation Lab and select **Start / resume**. All three factories begin sending inspections. Open Overview and wait for verified deliveries. Open a recent transaction and show the correlation ID and gateway, worker and receipt stages.
+2. **1:00 — Detect and investigate.** In Simulation Lab, select **Expired ERP token (401)** and trigger it. Wait for new transactions to reach **Dead-lettered**, then pause the factories. In Incidents, select an affected factory and confirm the 401 in a transaction timeline. Read the investigation assistant's evidence, then open the ERP delivery runbook. Advance the incident from Acknowledged to Investigating and record the observed impact.
+3. **2:00 — Request and approve.** Select **Request recovery**. As `manager`, open Recovery Center and select **Approve and replay** for that request. Approval restores the lab ERP and enqueues this incident's dead-lettered inspections. Use the affected inspection links to inspect replay evidence.
+4. **3:00 — Verify and resolve.** After the affected records reach Verified, select **Verify delivery**. For an environment-wide clean reconciliation, repeat approval and verification for any other affected factories. As the analyst, run Data Reconciliation and check source, destination, matched and duplicate counts. In the incident, advance to Mitigating, Monitoring and Resolved, then download the RCA.
+5. **4:30 — Review controls.** As the manager, open Audit Logs and locate the approval and verification. As `security`, open Security Operations and locate the ERP authentication failure. If an LLM is configured, generate an optional draft and compare it to the same evidence. Use the counts and timestamps observed in your run.
+
+If replay is still pending, wait for delivery verification before attempting resolution. The approved action operates on one incident at a time. An ERP reset affects new deliveries throughout the lab.

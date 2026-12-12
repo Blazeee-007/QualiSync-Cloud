@@ -1,0 +1,16 @@
+# Private VM or authenticated tunnel. Keep the application bound to loopback.
+services:
+  api:
+    environment:
+      SIMULATION_ENABLED: "false"
+  relay:
+    environment:
+      SIMULATION_ENABLED: "false"
+  worker:
+    environment:
+      SIMULATION_ENABLED: "false"
+  erp:
+    environment:
+      SIMULATION_ENABLED: "false"
+  factory:
+    profiles: [local-factory]

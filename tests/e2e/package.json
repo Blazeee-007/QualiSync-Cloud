@@ -1,0 +1,12 @@
+{
+  "name": "qualisync-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "installBrowser": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.51.1"
+  }
+}
